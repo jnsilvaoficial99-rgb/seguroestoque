@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Estoque Conectado na Nuvem</title>
+    
+    <!-- Bibliotecas: Excel e Scanner de Câmera -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    
+    <!-- Scripts do Firebase v8 -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-auth.js"></script>
+
+    <style>
+        :root {
+            --primary: #1e293b;
+            --accent: #2563eb;
+            --success: #16a34a;
+            --danger: #dc2626;
+            --warning: #d97706;
+            --gray-border: #cbd5e1;
+            --text-main: #334155;
+        }
+        body { font-family: 'Segoe UI', Arial, sans-serif; background-color: #f1f5f9; color: var(--text-main); margin: 0; padding: 0; }
+        .topbar { background-color: var(--primary); color: white; padding: 15px 20px; display: flex; justify-content: space-between; align-items: center; border-bottom: 4px solid var(--accent); }
+        .topbar h1 { margin: 0; font-size: 20px; }
+        .btn-back { background-color: #475569; color: white; border: none; padding: 8px 15px; border-radius: 6px; cursor: pointer; font-weight: 600; display: none; }
+        .container { max-width: 1200px; margin: 30px auto; padding: 0 20px; }
+        
+        /* TELA DE LOGIN */
+        #tela-login { max-width: 400px; margin: 80px auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); border: 1px solid var(--gray-border); }
+        .login-header { text-align: center; margin-bottom: 25px; }
+        .login-header h2 { margin: 0; color: var(--primary); }
+
+        /* TELA INICIAL (MENU) */
+        #painel-principal { display: none; }
+        #tela-inicial { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 25px; margin-top: 40px; }
+        .menu-btn { background: white; border: 1px solid var(--gray-border); border-radius: 12px; padding: 40px 20px; text-align: center; cursor: pointer; box-shadow: 0 4px 6px rgba(0,0,0,0.05); transition: all 0.2s; }
+        .menu-btn:hover { transform: translateY(-5px); box-shadow: 0 10px 15px rgba(0,0,0,0.1); border-color: var(--accent); }
+        .menu-btn .icon { font-size: 48px; margin-bottom: 15px; display: block; }
+        .menu-btn h2 { margin: 0; font-size: 20px; color: var(--primary); }
+        .menu-btn p { color: #64748b; margin: 8px 0 0 0; font-size: 14px; }
+
+        /* PERMISSÕES RESTRITAS */
+        .restrito-adm { display: none; }
+
+        /* SUB-TELAS */
+        .sub-tela { display: none; background: white; border-radius: 12px; padding: 25px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); border: 1px solid var(--gray-border); }
+        .tela-title { margin-top: 0; margin-bottom: 20px; font-size: 22px; border-left: 5px solid var(--accent); padding-left: 12px; color: var(--primary); }
+        .form-row { display: flex; gap: 15px; flex-wrap: wrap; margin-bottom: 15px; }
+        .form-group { flex: 1; min-width: 200px; }
+        label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 14px; color: #475569; }
+        .form-control { width: 100%; padding: 10px 12px; border: 1px solid var(--gray-border); border-radius: 6px; font-size: 14px; box-sizing: border-box; }
+        .btn-action { padding: 12px 20px; font-size: 15px; font-weight: 600; color: white; border: none; border-radius: 6px; cursor: pointer; width: 100%; margin-top: 10px; }
+        .btn-blue { background-color: var(--accent); }
+        .btn-red { background-color: var(--danger); }
+        
+        .scanner-container { background: #f1f5f9; padding: 15px; border-radius: 8px; margin-bottom: 15px; border: 2px dashed var(--gray-border); text-align: center; }
+        #reader, #reader-saida { max-width: 350px; margin: 0 auto; background: white; }
+        .btn-scan { background: #64748b; color: white; border: none; padding: 8px 15px; border-radius: 4px; font-size: 13px; cursor: pointer; font-weight: bold; }
+        
+        table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+        th { background-color: #f8fafc; color: #475569; padding: 12px; border-bottom: 2px solid var(--gray-border); }
+        td { padding: 12px; border-bottom: 1px solid #e2e8f0; }
+        .badge { display: inline-block; padding: 4px 8px; font-size: 12px; font-weight: 600; border-radius: 4px; }
+        .badge-success { background-color: #dcfce7; color: #166534; }
+        .badge-danger { background-color: #fee2e2; color: #991b1b; }
+        .badge-warning { background-color: #fef3c7; color: #92400e; }
+        .btn-export { background-color: #16a34a; color: white; border: none; padding: 10px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; margin-right: 10px; margin-bottom: 10px; }
+
+        .user-info { font-size: 13px; color: #cbd5e1; display: flex; align-items: center; gap: 10px; }
+        .btn-logout { background: #dc2626; color: white; border: none; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; }
+    </style>
+</head>
+<body>
+
+    <!-- ================= TELA DE LOGIN ================= -->
+    <div id="tela-login">
+        <div class="login-header">
+            <h2>📦 Estoque Nepomuceno</h2>
+            <p style="color:#64748b; font-size:14px;">Acesse o painel online</p>
+        </div>
+        <form onsubmit="fazerLogin(event)">
+            <div class="form-group" style="margin-bottom: 15px;">
+                <label>E-mail de Acesso</label>
+                <input type="email" id="login-email" class="form-control" required placeholder="seu@email.com">
+            </div>
+            <div class="form-group" style="margin-bottom: 15px;">
+                <label>Senha</label>
+                <input type="password" id="login-senha" class="form-control" required placeholder="••••••">
+            </div>
+            <button type="submit" class="btn-action btn-blue">Entrar no Sistema</button>
+        </form>
+    </div>
+
+    <!-- ================= PAINEL PRINCIPAL ================= -->
+    <div id="painel-principal">
+        <div class="topbar">
+            <h1 id="app-title">📦 Estoque Nepomuceno</h1>
+            <div class="user-info">
+                <span id="user-logged-email">usuario@email.com</span>
+                <span id="user-logged-role" style="font-weight:bold; color:#f59e0b;">(Carregando...)</span>
+                <button class="btn-logout" onclick="fazerLogout()">Sair</button>
+            </div>
+            <button class="btn-back" id="btn-voltar" onclick="navegarPara('inicial')">← Voltar ao Menu</button>
+        </div>
+
+        <div class="container">
+            <div id="tela-inicial">
+                <div class="menu-btn" onclick="navegarPara('entrada')">
+                    <span class="icon">📥</span>
+                    <h2>Entrada de Itens</h2>
+                    <p>Cadastrar novos produtos, notas fiscais e endereçar estoque.</p>
+                </div>
+                <div class="menu-btn" onclick="navegarPara('saida')">
+                    <span class="icon">📤</span>
+                    <h2>Saída (Retirada)</h2>
+                    <p>Dar baixa em materiais e registrar o nome do colaborador.</p>
+                </div>
+                <div class="menu-btn" onclick="navegarPara('estoque')">
+                    <span class="icon">📋</span>
+                    <h2>Estoque Atual</h2>
+                    <p>Visualizar saldos de produtos, localizações e realizar balanço.</p>
+                </div>
+                <div class="menu-btn restrito-adm" onclick="navegarPara('relatorios')">
+                    <span class="icon">📊</span>
+                    <h2>Relatórios & Excel</h2>
+                    <p>Exportar históricos completos e auditoria para planilha.</p>
+                </div>
+                <div class="menu-btn restrito-adm" onclick="navegarPara('usuarios')" style="background: #f8fafc;">
+                    <span class="icon">👥</span>
+                    <h2>Gerenciar Usuários</h2>
+                    <p>Cadastrar novos acessos e definir perfis da equipe.</p>
+                </div>
+            </div>
+
+            <div id="tela-entrada" class="sub-tela">
+                <h2 class="tela-title">Registrar Entrada de Material</h2>
+                <div class="scanner-container">
+                    <button type="button" class="btn-scan" onclick="iniciarScanner('ent-nome')">📷 Scannear Código com Celular</button>
+                    <div id="reader" style="display:none;"></div>
+                </div>
+                <form id="form-entrada" onsubmit="registrarEntrada(event)">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Código de Barras / Nome do Item</label>
+                            <input type="text" id="ent-nome" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Número da Nota Fiscal (NF)</label>
+                            <input type="text" id="ent-nf" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Data de Entrada</label>
+                            <input type="date" id="ent-data" class="form-control" required>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Quantidade Entrando</label>
+                            <input type="number" id="ent-qtd" class="form-control" min="1" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Qtd Mínima de Segurança</label>
+                            <input type="number" id="ent-min" class="form-control" value="5">
+                        </div>
+                    </div>
+                    <h3 style="font-size:15px; margin-top:20px; color:#475569;">Endereçamento Logístico</h3>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Corredor</label>
+                            <input type="text" id="end-corredor" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Prateleira</label>
+                            <input type="text" id="end-prateleira" class="form-control" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Box / Gaveta</label>
+                            <input type="text" id="end-box" class="form-control">
+                        </div>
+                    </div>
+                    <button type="submit" class="btn-action btn-blue">Confirmar Entrada Online</button>
+                </form>
+            </div>
+
+            <div id="tela-saida" class="sub-tela">
+                <h2 class="tela-title">Registrar Saída (Retirada)</h2>
+                <div class="scanner-container">
+                    <button type="button" class="btn-scan" onclick="iniciarScanner('sai-item-scan')">📷 Scannear Código do Item</button>
+                    <div id="reader-saida" style="display:none;"></div>
+                    <input type="hidden" id="sai-item-scan" onchange="selecionarItemPorScan(this.value)">
+                </div>
+                <form id="form-saida" onsubmit="registrarSaida(event)">
+                    <div class="form-group" style="margin-bottom:15px;">
+                        <label>Selecione o Item do Estoque</label>
+                        <select id="sai-item-select" class="form-control" required></select>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>Quantidade a Retirar</label>
+                            <input type="number" id="sai-qtd" class="form-control" min="1" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Nome do Retirante</label>
+                            <input type="text" id="sai-retirante" class="form-control" required>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn-action btn-red">Dar Baixa no Estoque</button>
+                </form>
+            </div>
+
+            <div id="tela-estoque" class="sub-tela">
+                <h2 class="tela-title">Posição Atual do Estoque</h2>
+                <div style="overflow-x:auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Item / Código</th>
+                                <th>Localização (Endereço)</th>
+                                <th>Última NF</th>
+                                <th>Saldo Atual</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabela-estoque-corpo"></tbody>
+                    </table>
+                </div>
+                
+                <div class="restrito-adm" style="margin-top: 40px;">
+                    <h2 class="tela-title" style="border-left-color: var(--warning);">Realizar Balanço</h2>
+                    <form id="form-balanco" onsubmit="ajustarBalanco(event)">
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>Item para Auditoria</label>
+                                <select id="bal-item-select" class="form-control" required></select>
+                            </div>
+                            <div class="form-group">
+                                <label>Quantidade Real Encontrada na Prateleira</label>
+                                <input type="number" id="bal-qtd-real" class="form-control" min="0" required>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn-action" style="background-color:var(--warning); color:white;">Sincronizar Inventário</button>
+                    </form>
+                </div>
+            </div>
+
+            <div id="tela-relatorios" class="sub-tela">
+                <h2 class="tela-title">Relatórios de Movimentação</h2>
+                <div>
+                    <button class="btn-export" onclick="exportarExcel('ENTRADA')">🟢 Exportar Entradas (Excel)</button>
+                    <button class="btn-export" onclick="exportarExcel('SAIDA')">🔴 Exportar Saídas (Excel)</button>
+                </div>
+                <div style="overflow-x:auto;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Data/Hora</th>
+                                <th>Tipo</th>
+                                <th>Item</th>
+                                <th>Qtd</th>
+                                <th>NF</th>
+                                <th>Responsável</th>
+                                <th>Detalhes</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabela-historico-corpo"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div id="tela-usuarios" class="sub-tela">
+                <h2 class="tela-title">Cadastrar Usuário com Nível de Acesso</h2>
+                <form id="form-cadastro-usuario" onsubmit="cadastrarUsuario(event)">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label>E-mail do Novo Colaborador</label>
+                            <input type="email" id="cad-email" class="form-control" required placeholder="colaborador@empresa.com">
+                        </div>
+                        <div class="form-group">
+                            <label>Senha Provisória (Mínimo 6 dígitos)</label>
+                            <input type="password" id="cad-senha" class="form-control" minlength="6" required placeholder="******">
+                        </div>
+                        <div class="form-group">
+                            <label>Nível de Permissão</label>
+                            <select id="cad-perfil" class="form-control" required>
+                                <option value="operador">Operador (Apenas Lançamentos)</option>
+                                <option value="admin">Administrador (Acesso Total)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn-action btn-blue">Gravar Novo Acesso na Nuvem</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Configurações oficiais do seu projeto
+        const firebaseConfig = {
+            apiKey: "AIzaSyCz-dhvV_GroUGPyBE9k93VC2F8VmzMMOc",
+            authDomain: "meuestoqueseguro-7a76b.firebaseapp.com",
+            databaseURL: "https://meuestoqueseguro-7a76b-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "meuestoqueseguro-7a76b",
+            storageBucket: "meuestoqueseguro-7a76b.firebasestorage.app",
+            messagingSenderId: "464498501400",
+            appId: "1:464498501400:web:b0dc0c243c541bae81a06d",
+            measurementId: "G-4P4WVLSN51"
+        };
+
+        let usuarioLogadoNivel = "operador"; 
+        let estoque = [];
+        let historico = [];
+
+        firebase.initializeApp(firebaseConfig);
+        var db = firebase.database();
+        var auth = firebase.auth();
+
+        // Escuta o estado do Login de forma inteligente
+        auth.onAuthStateChanged(user => {
+            if (user) {
+                document.getElementById('user-logged-email').innerText = `👤 ${user.email}`;
+                
+                // Busca se o usuário já existe na tabela de permissões
+                db.ref('usuarios/' + user.uid).once('value').then(snapshot => {
+                    const dadosUsuario = snapshot.val();
+                    
+                    if(dadosUsuario) {
+                        usuarioLogadoNivel = dadosUsuario.nivel;
+                        prosseguirAcesso(user);
+                    } else {
+                        // AJUSTE: Se não houver nenhum usuário cadastrado na tabela, ele salva este primeiro como ADMIN automaticamente
+                        db.ref('usuarios').once('value').then(usuariosSnap => {
+                            if(!usuariosSnap.exists()) {
+                                usuarioLogadoNivel = "admin";
+                                db.ref('usuarios/' + user.uid).set({ email: user.email, nivel: "admin" }).then(() => {
+                                    prosseguirAcesso(user);
+                                });
+                            } else {
+                                // Se já existem outros usuários, por padrão novos entram como operador até serem aprovados
+                                usuarioLogadoNivel = "operador";
+                                prosseguirAcesso(user);
+                            }
+                        });
+                    }
+                });
+            } else {
+                document.getElementById('tela-login').style.display = 'block';
+                document.getElementById('painel-principal').style.display = 'none';
+            }
+        });
+
+        function prosseguirAcesso(user) {
+            document.getElementById('user-logged-role').innerText = `[${usuarioLogadoNivel.toUpperCase()}]`;
+            configurarInterfacePorPerfil();
+            document.getElementById('tela-login').style.display = 'none';
+            document.getElementById('painel-principal').style.display = 'block';
+
+            // Carrega dados do banco
+            db.ref('estoque').on('value', snapshot => { estoque = snapshot.val() ? Object.values(snapshot.val()) : []; renderizarDados(); });
+            db.ref('historico').on('value', snapshot => { historico = snapshot.val() ? Object.values(snapshot.val()) : []; renderizarDados(); });
+        }
+
+        function configurarInterfacePorPerfil() {
+            const elementosAdm = document.querySelectorAll('.restrito-adm');
+            elementosAdm.forEach(el => {
+                el.style.display = (usuarioLogadoNivel === 'admin') ? 'block' : 'none';
+            });
+        }
+
+        function fazerLogin(e) {
+            e.preventDefault();
+            auth.signInWithEmailAndPassword(document.getElementById('login-email').value.trim(), document.getElementById('login-senha').value)
+                .catch(err => alert("Erro ao acessar: " + err.message));
+        }
+
+        function fazerLogout() { auth.signOut(); }
+
+        function cadastrarUsuario(e) {
+            e.preventDefault();
+            if(usuarioLogadoNivel !== 'admin') { alert("Permissão negada."); return; }
+            
+            const email = document.getElementById('cad-email').value.trim();
+            const senha = document.getElementById('cad-senha').value;
+            const nivel = document.getElementById('cad-perfil').value;
+
+            // Cria o usuário secundário sem deslogar o admin atual
+            var appSecundario = firebase.initializeApp(firebaseConfig, "Secondary");
+            appSecundario.auth().createUserWithEmailAndPassword(email, senha)
+                .then((resultado) => {
+                    db.ref('usuarios/' + resultado.user.uid).set({
+                        email: email,
+                        nivel: nivel
+                    }).then(() => {
+                        alert(`Colaborador ${email} cadastrado com sucesso como [${nivel.toUpperCase()}]!`);
+                        document.getElementById('form-cadastro-usuario').reset();
+                        appSecundario.delete();
+                        navegarPara('inicial');
+                    });
+                })
+                .catch(err => {
+                    alert("Erro ao criar usuário: " + err.message);
+                    appSecundario.delete();
+                });
+        }
+
+        function navegarPara(telaId) {
+            if((telaId === 'relatorios' || telaId === 'usuarios') && usuarioLogadoNivel !== 'admin') {
+                alert("Acesso negado.");
+                return;
+            }
+            
+            document.getElementById('tela-inicial').style.display = 'none';
+            document.getElementById('tela-entrada').style.display = 'none';
+            document.getElementById('tela-saida').style.display = 'none';
+            document.getElementById('tela-estoque').style.display = 'none';
+            document.getElementById('tela-relatorios').style.display = 'none';
+            document.getElementById('tela-usuarios').style.display = 'none';
+            try { html5QrcodeScanner.clear(); } catch(e){}
+
+            if (telaId === 'inicial') {
+                document.getElementById('tela-inicial').style.display = 'grid';
+                document.getElementById('btn-voltar').style.display = 'none';
+            } else {
+                document.getElementById('tela-' + telaId).style.display = 'block';
+                document.getElementById('btn-voltar').style.display = 'block';
+            }
+            renderizarDados();
+        }
+
+        function salvarNoFirebase() {
+            if (typeof db !== 'undefined') {
+                db.ref('estoque').set(estoque);
+                db.ref('historico').set(historico);
+            }
+        }
+
+        function renderizarDados() {
+            const tbodyEst = document.getElementById('tabela-estoque-corpo');
+            const selectSai = document.getElementById('sai-item-select');
+            const selectBal = document.getElementById('bal-item-select');
+            
+            if(!tbodyEst) return;
+            tbodyEst.innerHTML = '';
+            selectSai.innerHTML = '<option value="">-- Escolha o Item --</option>';
+            if(selectBal) selectBal.innerHTML = '<option value="">-- Escolha o Item --</option>';
+
+            estoque.forEach((item, index) => {
+                let badge = item.qtd <= 0 ? '<span class="badge badge-danger">Esgotado</span>' : (item.qtd <= item.min ? '<span class="badge badge-warning">Baixo</span>' : '<span class="badge badge-success">OK</span>');
+                tbodyEst.innerHTML += `<tr><td><b>${item.nome}</b></td><td><code>Corr. ${item.corredor} - Prat. ${item.prateleira}</code></td><td>${item.nf}</td><td>${item.qtd}</td><td>${badge}</td></tr>`;
+                selectSai.innerHTML += `<option value="${index}">${item.nome} (Saldo: ${item.qtd})</option>`;
+                if(selectBal) selectBal.innerHTML += `<option value="${index}">${item.nome}</option>`;
+            });
+
+            const tbodyHist = document.getElementById('tabela-historico-corpo');
+            if(tbodyHist) {
+                tbodyHist.innerHTML = '';
+                [...historico].reverse().forEach(mov => {
+                    tbodyHist.innerHTML += `<tr><td>${mov.dataHora}</td><td>${mov.tipo}</td><td>${mov.item}</td><td>${mov.qtd}</td><td>${mov.nf}</td><td>${mov.responsavel}</td><td>${mov.detalhe}</td></tr>`;
+                });
+            }
+        }
+
+        function registrarEntrada(e) {
+            e.preventDefault();
+            const nome = document.getElementById('ent-nome').value.trim();
+            const nf = document.getElementById('ent-nf').value.trim();
+            const dataEnt = document.getElementById('ent-data').value;
+            const qtd = parseInt(document.getElementById('ent-qtd').value);
+            const min = parseInt(document.getElementById('ent-min').value) || 0;
+            const corredor = document.getElementById('end-corredor').value.toUpperCase();
+            const prateleira = document.getElementById('end-prateleira').value;
+            const box = document.getElementById('end-box').value.toUpperCase();
+            
+            let item = estoque.find(i => i.nome.toLowerCase() === nome.toLowerCase());
+            if(item) {
+                item.qtd += qtd; item.nf = nf; item.corredor = corredor; item.prateleira = prateleira; item.box = box;
+            } else {
+                estoque.push({ nome, qtd, min, corredor, prateleira, box, nf, dataEntrada: dataEnt });
+            }
+            historico.push({ dataHora: new Date().toLocaleString('pt-BR'), tipo: "ENTRADA", item: nome, qtd, nf, responsavel: auth.currentUser.email, detalhe: `Entrada via NF ${nf}` });
+            salvarNoFirebase(); document.getElementById('form-entrada').reset(); navegarPara('inicial');
+        }
+
+        function registrarSaida(e) {
+            e.preventDefault();
+            const index = document.getElementById('sai-item-select').value;
+            const qtd = parseInt(document.getElementById('sai-qtd').value);
+            const retirante = document.getElementById('sai-retirante').value.trim();
+            if(index === "") return;
+            
+            const item = estoque[index];
+            if(qtd > item.qtd) { alert("Saldo insuficiente!"); return; }
+            
+            item.qtd -= qtd;
+            historico.push({ dataHora: new Date().toLocaleString('pt-BR'), tipo: "SAIDA", item: item.nome, qtd, nf: item.nf, responsavel: auth.currentUser.email, detalhe: `Destino/Retirante: ${retirante}` });
+            salvarNoFirebase(); document.getElementById('form-saida').reset(); navegarPara('inicial');
+        }
+
+        function ajustarBalanco(e) {
+            e.preventDefault();
+            if(usuarioLogadoNivel !== 'admin') return;
+            const index = document.getElementById('bal-item-select').value;
+            const qtdReal = parseInt(document.getElementById('bal-qtd-real').value);
+            if(index === "") return;
+            
+            const item = estoque[index];
+            item.qtd = qtdReal;
+            historico.push({ dataHora: new Date().toLocaleString('pt-BR'), tipo: "BALANCO", item: item.nome, qtd: qtdReal, nf: item.nf, responsavel: auth.currentUser.email, detalhe: `Ajuste físico de inventário` });
+            salvarNoFirebase(); document.getElementById('form-balanco').reset(); navegarPara('inicial');
+        }
+
+        let html5QrcodeScanner;
+        function iniciarScanner(targetId) {
+            const rDiv = targetId === 'ent-nome' ? 'reader' : 'reader-saida';
+            document.getElementById(rDiv).style.display = 'block';
+            html5QrcodeScanner = new Html5QrcodeScanner(rDiv, { fps: 10, qrbox: 250 });
+            html5QrcodeScanner.render((txt) => {
+                document.getElementById(targetId).value = txt;
+                if(targetId === 'sai-item-scan') selecionarItemPorScan(txt);
+                html5QrcodeScanner.clear();
+                document.getElementById(rDiv).style.display = 'none';
+            }, () => {});
+        }
+
+        function selecionarItemPorScan(codigo) {
+            const idx = estoque.findIndex(i => i.nome.toLowerCase() === codigo.toLowerCase());
+            if(idx !== -1) document.getElementById('sai-item-select').value = idx;
+        }
+
+        function exportarExcel(tipo) {
+            if(usuarioLogadoNivel !== 'admin') return;
+            let dados = historico.filter(h => h.tipo === tipo);
+            if(dados.length === 0) { alert("Sem dados."); return; }
+            const linhas = dados.map(m => ({ "Data/Hora": m.dataHora, "Operação": m.tipo, "Item": m.item, "Qtd": m.qtd, "NF": m.nf, "Operador": m.responsavel, "Detalhes": m.detalhe }));
+            const wb = XLSX.utils.book_new();
+            const ws = XLSX.utils.json_to_sheet(linhas);
+            XLSX.utils.book_append_sheet(wb, ws, "Relatório");
+            XLSX.writeFile(wb, `Relatorio_${tipo}.xlsx`);
+        }
+        navegarPara('inicial');
+    </script>
+</body>
+</html>
